@@ -34,6 +34,10 @@ sh "$HERE/scripts/apply-port.sh" "$ZY" "$VERSION" "$REPO"
 # by its sha256 (mk/fetch-vendor.sh)
 ( cd "$ZY" && ./mk/fetch-vendor.sh )
 
+# ...and the cores ZyperOS builds itself (its mk/build-*.sh), which its own
+# releases carry from the builder's vendor/ and no download has
+sh "$HERE/scripts/vendor-cores.sh" "$ZY"
+
 # The kernel with the port's fragment, before hours of Buildroot: stop here
 # if a line of it does not hold on this ZyperOS's kernel config. Buildroot's
 # own merge says nothing about a line that did not take.
