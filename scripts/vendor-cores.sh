@@ -38,6 +38,13 @@ for s in mk/build-*.sh; do
 		-e 's/\[ "\$GOT" = "\$SHA" \]/true/g' "$s"
 done
 
+# The checks run their cores in Docker, as root, and their cleanup (an rm
+# as this user) trips on the files Docker left: on a runner with sudo, the
+# cleanup falls back to it
+for s in mk/*.sh; do
+	sed -i -e "s|^\(\s*\)trap 'rm -rf \"\$W\"' EXIT|\1trap 'rm -rf \"\$W\" 2>/dev/null \|\| sudo -n rm -rf \"\$W\" \|\| true' EXIT|" "$s"
+done
+
 # Each script that makes a missing core, once
 SCRIPTS=
 for core in $(missing); do
