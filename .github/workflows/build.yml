@@ -57,6 +57,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential python3 curl xz-utils openssl libdigest-sha-perl
+          docker run --privileged --rm tonistiigi/binfmt --install amd64
       - name: The signing key, from the repository's secret
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
