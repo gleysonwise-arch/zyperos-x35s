@@ -1,0 +1,115 @@
+name: Build and release
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "ZyperOS tag to build (latest, or a tag such as v1.1.2)"
+        default: "latest"
+      force:
+        description: "Build even if this version's release exists (it is replaced)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: build
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.v.outputs.build }}
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          eval "$(sh scripts/versions.sh)"
+          echo "ZyperOS $TAG, this port's release v$VERSION"
+          build=true
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && [ "$FORCE" != true ]; then
+            echo "v$VERSION is released already: nothing to build"
+            build=false
+          fi
+          { echo "build=$build"; echo "tag=$TAG"; echo "version=$VERSION"; } >> "$GITHUB_OUTPUT"
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - name: Room on the disk (the build takes about 25 GB)
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift /usr/local/julia* || true
+          docker system prune -af > /dev/null 2>&1 || true
+          df -h /
+      - name: Tools for the port's scripts and ZyperOS's device lists
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential python3 curl xz-utils openssl libdigest-sha-perl
+      - name: The signing key, from the repository's secret
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            ( umask 077; printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update-signing-key.pem" )
+            echo "UPDATE_SIGNING_KEY_FILE=$RUNNER_TEMP/update-signing-key.pem" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No UPDATE_SIGNING_KEY secret: the image is built, but the handheld's System Update gets no files for this release."
+          fi
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -o pipefail
+          chmod +x scripts/*.sh scripts/*.py overlay/plastron/buildroot/board/x35s/post-image.sh
+          sh scripts/build.sh "$GITHUB_REPOSITORY" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          rm -f "$RUNNER_TEMP/update-signing-key.pem"
+      - name: The build's log, whatever happened
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ runner.temp }}/build.log
+          retention-days: 14
+      - name: The release's files, as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zyperos-x35s-${{ needs.check.outputs.version }}
+          path: out/
+          retention-days: 14
+          compression-level: 0
+      - name: Publish the release
+        if: vars.PUBLISH_RELEASES == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          cd out
+          {
+            echo "Unofficial port for the **Powkiddy X35S**, version $VERSION, built from [ZyperOS $TAG](https://github.com/tarikbc/ZyperOS/releases/tag/$TAG) with this repository's port."
+            echo
+            echo "**Experimental**: not an official ZyperOS release, not made or supported by its author. See the README."
+            echo
+            echo "- New card: download \`ZyperOS-v$VERSION-x35s.img.xz\` and write it to a microSD card (balenaEtcher, Rufus or Raspberry Pi Imager), then put it in TF1."
+            if [ -f ZyperOS-x35s-update.txt ]; then
+              echo "- Already on ZyperOS for the X35S: MENU > System Update on the handheld, with a USB Wi-Fi adapter."
+            else
+              echo "- This release has no System Update files (no signing key in the repository's secrets): write the card."
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          if gh release view "v$VERSION" > /dev/null 2>&1; then gh release delete "v$VERSION" --yes --cleanup-tag; fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "X35S port $VERSION (based on ZyperOS $TAG)" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest ZyperOS-* SHA256SUMS
