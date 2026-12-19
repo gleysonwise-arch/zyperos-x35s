@@ -1,0 +1,4 @@
+# The second card slot, TF2 (sdmmc2, mmcblk1 by the device tree's aliases)
+DISK=mmcblk1
+SLOT=TF2
+CHECK_LOG=/mnt/SDCARD/.userdata/x35s/logs/second-card-check.txt

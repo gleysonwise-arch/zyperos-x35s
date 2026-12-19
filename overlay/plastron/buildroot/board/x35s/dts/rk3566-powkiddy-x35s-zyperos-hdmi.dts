@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * The Powkiddy X35S for ZyperOS with its HDMI port on: the picture only.
+ * x35s-boot.txt's zy_hdmi=1 boots this tree (board/x35s/boot-prelude.cmd).
+ *
+ * An experiment. ZyperOS has no notion of a second screen: its launcher and
+ * Diatom each take one connected display, and with a cable in they may take
+ * the television, the panel, or not the same one. HDMI's sound card stays
+ * off, so the RK817's is still card 0 and sound plays on the handheld. With
+ * no cable in, this tree should behave as the plain one.
+ */
+
+#include "rk3566-powkiddy-x35s-zyperos.dts"
+
+/ {
+	model = "Powkiddy X35S (HDMI)";
+};
+
+&hdmi {
+	status = "okay";
+};

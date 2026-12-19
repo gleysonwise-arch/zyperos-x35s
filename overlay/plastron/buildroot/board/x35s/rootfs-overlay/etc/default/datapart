@@ -1,0 +1,3 @@
+DATA_LABEL=ZYPEROS
+CHECK_LOG=.userdata/x35s/logs/card-check.txt
+BOOT_LABEL=X35SBOOT

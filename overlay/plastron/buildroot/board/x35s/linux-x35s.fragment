@@ -1,0 +1,62 @@
+# The Powkiddy X35S's kernel config: the GKD Pixel 2's (board/px2/linux.config,
+# an RK3326's, with every choice ZyperOS's system makes of a kernel) with what
+# an RK3566 board needs and an RK3326 one does not. Buildroot merges it in
+# (BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES); scripts/x35s-kernel-check.sh in
+# the port's repository builds the kernel with it and fails on a line here
+# that did not hold. The RK817, Panfrost, the DSI host and its D-PHY, the
+# SARADC, the PWMs, the thermal sensor, the USB2 PHY, the watchdog and the
+# generic-dsi panel driver are the Pixel 2's already.
+
+# The chip: its clocks, and the display controller (VOP2, where the RK3326
+# has the first VOP)
+CONFIG_CLK_RK3568=y
+CONFIG_ROCKCHIP_VOP2=y
+
+# The CPU's supply, a TCS4525 on I2C0 (rk3566-powkiddy-x55.dts, vdd_cpu),
+# which the FAN53555 driver runs: without it cpufreq has no regulator
+CONFIG_REGULATOR_FAN53555=y
+
+# Sound: the RK3566's I2S1 is an I2S/TDM controller (rockchip,rk3568-i2s-tdm),
+# and the speakers' amplifier is a simple-audio-amplifier on the headphone
+# output (rk3566-powkiddy-x55.dts, spk_amp), an aux device of the sound card
+CONFIG_SND_SOC_ROCKCHIP_I2S_TDM=y
+CONFIG_SND_SOC_SIMPLE_AMPLIFIER=y
+
+# USB: the RK3566's two controllers are DWC3 (xHCI as hosts), their PHY the
+# Pixel 2's USB2 one; the combo PHY is the second controller's
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_PLATFORM=y
+CONFIG_USB_DWC3=y
+CONFIG_USB_DWC3_OF_SIMPLE=y
+CONFIG_USB_DWC3_GENERIC_PLAT=y
+CONFIG_PHY_ROCKCHIP_NANENG_COMBO_PHY=y
+
+# Both of DWC3's sides: the OTG controller is a USB device (board/x35s/dts,
+# dr_mode peripheral) for ZyperOS's gadget, the other a host for a Wi-Fi
+# adapter. Its host-only or gadget-only choices would lose one of them.
+CONFIG_USB_DWC3_DUAL_ROLE=y
+
+# HDMI, for the tree that turns it on (rk3566-powkiddy-x35s-zyperos-hdmi.dts,
+# x35s-boot.txt's zy_hdmi=1): Synopsys' DesignWare HDMI with Rockchip's glue
+CONFIG_ROCKCHIP_DW_HDMI=y
+
+# The eMMC (sdhci, snps,dwcmshc): not booted from, but seen as mmcblk2
+CONFIG_MMC_SDHCI_OF_DWCMSHC=y
+
+# The serial console on UART2 (console=ttyS2,1500000 on the kernel's line,
+# board/x35s/boot-prelude.cmd), for a test card: the Pixel 2's config has no
+# 8250 driver at all
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_SERIAL_8250_DW=y
+CONFIG_SERIAL_OF_PLATFORM=y
+
+# A test card's aid, to take out once the port starts reliably: the kernel's
+# log on the screen (console=tty1) until the boot pictures and the launcher
+# take the display. With no serial cable, a start that stops before the card
+# is mounted would otherwise be a black screen with nothing to read. The
+# Pixel 2's config has no virtual terminal at all.
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y

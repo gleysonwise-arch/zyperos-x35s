@@ -1,0 +1,10 @@
+# FLAVOR=x35s: ZyperOS on the Powkiddy X35S (RK3566), a port kept outside
+# ZyperOS's repository (zyperos-x35s): the Pixel 2's system with an RK3566
+# kernel config, the X35S's device tree, boot loader and launcher. Untried.
+# scripts/flavor.sh says what each line is.
+DEVICE=x35s
+NAME=Powkiddy X35S
+SOC=rk3566
+DEFCONFIG=x35s_defconfig
+FRAGMENTS=zyperos/zyperos.config zyperos/ports.config x35s/x35s.config
+OUTPUT=/work/output-x35s

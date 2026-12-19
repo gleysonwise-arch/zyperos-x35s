@@ -1,0 +1,6 @@
+# The X35S's OTG controller (the charging port's data lines, taken from
+# the trees) is a USB device for good (board/x35s/dts, dr_mode peripheral):
+# a computer on the cable gets File Transfer and Flash Drive, as on the
+# Pixel 2. Its other port is a host of its own, for a USB Wi-Fi adapter,
+# whose driver usbrole loads as it is plugged in. Untried.
+ROLE=device

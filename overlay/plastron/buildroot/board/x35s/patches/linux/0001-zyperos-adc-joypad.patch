@@ -1,0 +1,226 @@
+From: zyperos-x35s port
+Subject: [PATCH] input: joystick: GPIO buttons and ADC sticks as one pad (zyperos,adc-joypad)
+
+The Powkiddy X35S has its sticks on four SARADC channels of their own.
+ZyperOS reads one pad for buttons and sticks, so this driver gives it one,
+as rocknix-singleadc-joypad does on the boards with a multiplexer. New
+file; its line in the Makefile is at the top, away from the other patches.
+---
+diff --git a/drivers/input/joystick/Makefile b/drivers/input/joystick/Makefile
+index e43d8e55d..d1675af78 100644
+--- a/drivers/input/joystick/Makefile
++++ b/drivers/input/joystick/Makefile
+@@ -5,6 +5,8 @@
+ 
+ # Each configuration option enables a list of files.
+ 
++obj-$(CONFIG_ARCH_ROCKCHIP)		+= zyperos-adc-joypad.o
++
+ obj-$(CONFIG_JOYSTICK_A3D)		+= a3d.o
+ obj-$(CONFIG_JOYSTICK_ADC)		+= adc-joystick.o
+ obj-$(CONFIG_JOYSTICK_ADI)		+= adi.o
+diff --git a/drivers/input/joystick/zyperos-adc-joypad.c b/drivers/input/joystick/zyperos-adc-joypad.c
+new file mode 100644
+index 000000000..b68fe6c59
+--- /dev/null
++++ b/drivers/input/joystick/zyperos-adc-joypad.c
+@@ -0,0 +1,199 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * A handheld's built-in controls as one input device: buttons on GPIOs and
++ * analog sticks on ADC channels of their own (no multiplexer), polled.
++ *
++ * The Powkiddy X35S (RK3566) has its sticks on four SARADC channels, which
++ * mainline gives to adc-joystick, a second input device beside gpio-keys.
++ * ZyperOS reads one pad (the node with BTN_SOUTH) for buttons and sticks, as
++ * the RK3326 handhelds' rocknix-singleadc-joypad gives it, so this driver
++ * does the same for boards without the multiplexer.
++ *
++ * Device tree: compatible "zyperos,adc-joypad"; one child node per button
++ * (gpios, linux,code, as gpio-keys); io-channels, one per axis, with
++ * zyperos,axes (their ABS_ codes) and, optional, zyperos,invert (0 or 1
++ * each), zyperos,half-range (raw counts from the middle to the end,
++ * default 470), joypad-name, joypad-vendor, joypad-product,
++ * joypad-revision, poll-interval (ms, default 16).
++ *
++ * Each axis reports -1800..1800 around the value read at the first poll
++ * (the stick at rest), the range ZyperOS's profiles expect.
++ *
++ * zyperos_adc_joypad.invert=N on the kernel's line replaces zyperos,invert:
++ * bit 0 the first axis, bit 1 the second and so on (-1, the default, keeps
++ * the device tree's).
++ */
++#include <linux/gpio/consumer.h>
++#include <linux/iio/consumer.h>
++#include <linux/input.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
++
++#define ZYJ_MAX_AXES	6
++#define ZYJ_RANGE	1800
++
++static int invert = -1;
++module_param(invert, int, 0444);
++MODULE_PARM_DESC(invert, "axes to invert, a bit each (-1: as the device tree says)");
++
++struct zyj_button {
++	struct gpio_desc *gpiod;
++	unsigned int code;
++};
++
++struct zyj_axis {
++	struct iio_channel *chan;
++	unsigned int code;
++	bool invert;
++	int center;
++};
++
++struct zyj_pad {
++	struct device *dev;
++	struct zyj_button *buttons;
++	int nbuttons;
++	struct zyj_axis axes[ZYJ_MAX_AXES];
++	int naxes;
++	u32 half_range;
++	bool centered;
++};
++
++static void zyj_poll(struct input_dev *input)
++{
++	struct zyj_pad *pad = input_get_drvdata(input);
++	int i, raw, val;
++
++	for (i = 0; i < pad->nbuttons; i++) {
++		val = gpiod_get_value_cansleep(pad->buttons[i].gpiod);
++		if (val >= 0)
++			input_report_key(input, pad->buttons[i].code, val);
++	}
++	for (i = 0; i < pad->naxes; i++) {
++		struct zyj_axis *axis = &pad->axes[i];
++
++		if (iio_read_channel_raw(axis->chan, &raw) < 0)
++			continue;
++		if (!pad->centered) {
++			axis->center = raw;
++			dev_info(pad->dev, "axis %d (code %u) rests at %d\n", i, axis->code, raw);
++		}
++		val = (raw - axis->center) * ZYJ_RANGE / (int)pad->half_range;
++		val = clamp(val, -ZYJ_RANGE, ZYJ_RANGE);
++		input_report_abs(input, axis->code, axis->invert ? -val : val);
++	}
++	pad->centered = true;
++	input_sync(input);
++}
++
++static int zyj_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct fwnode_handle *child;
++	struct input_dev *input;
++	struct zyj_pad *pad;
++	u32 codes[ZYJ_MAX_AXES], inv[ZYJ_MAX_AXES] = { 0 };
++	u32 vendor = 0x484b, product = 0x1101, revision = 0x0100, interval = 16;
++	const char *name = "retrogame_joypad";
++	int i, n, err;
++
++	pad = devm_kzalloc(dev, sizeof(*pad), GFP_KERNEL);
++	if (!pad)
++		return -ENOMEM;
++	pad->dev = dev;
++	pad->half_range = 470;
++	device_property_read_u32(dev, "zyperos,half-range", &pad->half_range);
++	if (!pad->half_range)
++		pad->half_range = 470;
++
++	input = devm_input_allocate_device(dev);
++	if (!input)
++		return -ENOMEM;
++	device_property_read_string(dev, "joypad-name", &name);
++	device_property_read_u32(dev, "joypad-vendor", &vendor);
++	device_property_read_u32(dev, "joypad-product", &product);
++	device_property_read_u32(dev, "joypad-revision", &revision);
++	device_property_read_u32(dev, "poll-interval", &interval);
++	input->name = name;
++	input->phys = "zyperos-adc-joypad/input0";
++	input->id.bustype = BUS_HOST;
++	input->id.vendor = vendor;
++	input->id.product = product;
++	input->id.version = revision;
++	input_set_drvdata(input, pad);
++
++	n = device_get_child_node_count(dev);
++	if (n <= 0)
++		return dev_err_probe(dev, -EINVAL, "no buttons\n");
++	pad->buttons = devm_kcalloc(dev, n, sizeof(*pad->buttons), GFP_KERNEL);
++	if (!pad->buttons)
++		return -ENOMEM;
++	device_for_each_child_node(dev, child) {
++		struct zyj_button *b = &pad->buttons[pad->nbuttons];
++
++		if (fwnode_property_read_u32(child, "linux,code", &b->code)) {
++			fwnode_handle_put(child);
++			return dev_err_probe(dev, -EINVAL, "a button without linux,code\n");
++		}
++		b->gpiod = devm_fwnode_gpiod_get(dev, child, NULL, GPIOD_IN, NULL);
++		if (IS_ERR(b->gpiod)) {
++			fwnode_handle_put(child);
++			return dev_err_probe(dev, PTR_ERR(b->gpiod), "button %u's gpio\n", b->code);
++		}
++		input_set_capability(input, EV_KEY, b->code);
++		pad->nbuttons++;
++	}
++
++	n = device_property_count_u32(dev, "zyperos,axes");
++	if (n > ZYJ_MAX_AXES)
++		n = ZYJ_MAX_AXES;
++	if (n > 0) {
++		struct iio_channel *chans;
++
++		err = device_property_read_u32_array(dev, "zyperos,axes", codes, n);
++		if (err)
++			return dev_err_probe(dev, err, "zyperos,axes\n");
++		device_property_read_u32_array(dev, "zyperos,invert", inv, n);
++		chans = devm_iio_channel_get_all(dev);
++		if (IS_ERR(chans))
++			return dev_err_probe(dev, PTR_ERR(chans), "the sticks' ADC channels\n");
++		for (i = 0; i < n; i++) {
++			if (!chans[i].indio_dev)
++				return dev_err_probe(dev, -EINVAL, "%d axes and fewer io-channels\n", n);
++			pad->axes[i].chan = &chans[i];
++			pad->axes[i].code = codes[i];
++			pad->axes[i].invert = invert >= 0 ? (invert >> i) & 1 : inv[i] != 0;
++			input_set_abs_params(input, codes[i], -ZYJ_RANGE, ZYJ_RANGE, 16, 32);
++		}
++		pad->naxes = n;
++	}
++
++	err = input_setup_polling(input, zyj_poll);
++	if (err)
++		return err;
++	input_set_poll_interval(input, interval);
++	err = input_register_device(input);
++	if (err)
++		return dev_err_probe(dev, err, "registering the pad\n");
++	dev_info(dev, "%s: %d buttons, %d axes\n", name, pad->nbuttons, pad->naxes);
++	return 0;
++}
++
++static const struct of_device_id zyj_of_match[] = {
++	{ .compatible = "zyperos,adc-joypad" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, zyj_of_match);
++
++static struct platform_driver zyj_driver = {
++	.probe = zyj_probe,
++	.driver = {
++		.name = "zyperos_adc_joypad",
++		.of_match_table = zyj_of_match,
++	},
++};
++module_platform_driver(zyj_driver);
++
++MODULE_DESCRIPTION("GPIO buttons and ADC sticks as one pad");
++MODULE_LICENSE("GPL");

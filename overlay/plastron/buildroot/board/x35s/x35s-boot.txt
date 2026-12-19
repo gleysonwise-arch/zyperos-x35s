@@ -1,0 +1,19 @@
+# Settings for this card's start, read by its boot script. Edit on any
+# computer (this file is on the card's first partition, X35SBOOT), one
+# KEY=VALUE a line, no spaces round the =. A line starting with # is off.
+#
+# The sticks: which axes are turned round, as a number. Add 1 for the left
+# stick's left/right, 2 for its up/down, 4 for the right stick's left/right,
+# 8 for its up/down. The image's own choice is 9 (left stick left/right and
+# right stick up/down turned). If a stick moves the wrong way, put the sum
+# that fixes it here, for example zy_stick_invert=0 for none turned.
+#zy_stick_invert=9
+#
+# Another device tree from the slot's folder (a/ or b/ on this partition):
+#zy_dtb=rk3566-powkiddy-x35s-zyperos.dtb
+#
+# HDMI, an experiment: 1 turns the HDMI port on (picture only, sound stays on
+# the handheld). ZyperOS has no support for a second screen, so with a cable
+# in the picture may go to the television, stay on the handheld, or the
+# start may stop. Take the line out again if it does.
+#zy_hdmi=1
